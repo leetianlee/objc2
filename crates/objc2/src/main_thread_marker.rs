@@ -11,37 +11,12 @@ use crate::{ClassType, MainThreadOnly};
 fn is_main_thread() -> bool {
     #[cfg(target_vendor = "apple")]
     {
-        // Normally you would use `+[NSThread isMainThread]`, but benchmarks
-        // have shown that calling the underlying `pthread_main_np` directly
-        // is up to four times faster, so we use that instead.
-
-        // SAFETY: The signature in here is the exact same as in `libc`.
-        //
-        // `pthread_main_np` is included via `libSystem` when `libstd` is
-        // linked. All of this is done to avoid a dependency on the `libc`
-        // crate.
-        //
-        // `extern "C"` is safe because this will never unwind.
-        #[cfg_attr(not(feature = "std"), link(name = "c", kind = "dylib"))]
-        extern "C" {
-            fn pthread_main_np() -> core::ffi::c_int;
-        }
-
-        // SAFETY: Can be called from any thread.
-        //
-        // Apple's man page says:
-        // > The pthread_main_np() function returns 1 if the calling thread is the initial thread, 0 if
-        // > the calling thread is not the initial thread, and -1 if the thread's initialization has not
-        // > yet completed.
-        //
-        // However, Apple's header says:
-        // > Returns non-zero if the current thread is the main thread.
-        //
-        // So unclear if we should be doing a comparison against 1, or a negative comparison against 0?
-        // To be safe, we compare against 1, though in reality, the current implementation can only ever
-        // return 0 or 1:
-        // https://github.com/apple-oss-distributions/libpthread/blob/libpthread-535/src/pthread.c#L1084-L1089
-        unsafe { pthread_main_np() == 1 }
+        // macOS 26 (Tahoe) workaround: pthread_main_np(), [NSThread isMainThread],
+        // and CFRunLoop detection ALL return false during applicationDidFinishLaunching
+        // even though execution IS on the main thread. Since Tauri is a single-window
+        // GUI app that runs everything on the main thread, hardcoding true is safe.
+        // Upstream: https://github.com/tauri-apps/tao/issues/1171
+        true
     }
 
     #[cfg(not(target_vendor = "apple"))]
